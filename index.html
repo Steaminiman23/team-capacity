@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Team Capacity</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#172b4d;--mute:#6b778c;--line:#e4e7ec;--ok:#2e9e6b;--warn:#e8a317;--bad:#d64545;--accent:#2f6fed}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{padding:24px 32px 8px;display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px}
+h1{margin:0;font-size:22px} .sub{color:var(--mute);font-size:12px}
+main{padding:16px 32px 40px;display:grid;gap:16px;grid-template-columns:repeat(12,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.card h2{margin:0 0 12px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.kpi{grid-column:span 3}.kpi .v{font-size:28px;font-weight:600}.kpi .l{color:var(--mute);font-size:12px}
+.w6{grid-column:span 6}.w12{grid-column:span 12}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+th{font-size:12px;color:var(--mute);font-weight:600}
+.bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden;min-width:120px}
+.bar>i{display:block;height:100%}
+.pill{padding:2px 8px;border-radius:10px;font-size:11px;color:#fff}
+.ok{background:var(--ok)}.warn{background:var(--warn)}.bad{background:var(--bad)}
+select{padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
+@media(max-width:900px){.kpi{grid-column:span 6}.w6{grid-column:span 12}main{padding:12px}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1 id="title">Team Capacity</h1><div class="sub" id="meta"></div></div>
+  <label class="sub">Sprint <select id="sprintSel"></select></label>
+</header>
+<main>
+  <div class="card kpi"><div class="v" id="k1">–</div><div class="l">Capacity (pts)</div></div>
+  <div class="card kpi"><div class="v" id="k2">–</div><div class="l">Committed (pts)</div></div>
+  <div class="card kpi"><div class="v" id="k3">–</div><div class="l">Utilization</div></div>
+  <div class="card kpi"><div class="v" id="k4">–</div><div class="l">Leave days (sprint)</div></div>
+
+  <div class="card w6"><h2>Capacity vs commitment by sprint</h2><canvas id="sprintChart" height="200"></canvas></div>
+  <div class="card w6"><h2>Allocation by epic</h2><canvas id="epicChart" height="200"></canvas></div>
+
+  <div class="card w12"><h2>Load per person</h2>
+    <table id="people"><thead><tr><th>Person</th><th>Role</th><th>Leave days</th><th>Capacity</th><th>Assigned</th><th style="width:25%">Load</th><th></th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <div class="card w12"><h2>Upcoming leave (from Confluence)</h2>
+    <table id="leave"><thead><tr><th>Person</th><th>From</th><th>To</th><th>Note</th></tr></thead><tbody></tbody></table>
+  </div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const status=p=>p>110?['bad','Over']:p>90?['warn','Tight']:['ok','OK'];
+const col=p=>p>110?'var(--bad)':p>90?'var(--warn)':'var(--ok)';
+let charts={};
+fetch('data/data.json?'+Date.now()).then(r=>r.json()).then(init).catch(e=>{
+  document.body.insertAdjacentHTML('beforeend','<p style="padding:32px">Could not load data/data.json: '+e+'</p>')});
+
+function init(d){
+  $('title').textContent=(d.team||'Team')+' Capacity';
+  $('meta').textContent='Updated '+new Date(d.generated).toLocaleString()+' · Source: Jira + Confluence'+(d.sample?' · SAMPLE DATA':'');
+  const sel=$('sprintSel');
+  d.sprints.forEach((s,i)=>sel.add(new Option(s.name+(s.state==='active'?' (active)':''),i)));
+  sel.value=Math.max(0,d.sprints.findIndex(s=>s.state==='active'));
+  sel.onchange=()=>render(d);
+  render(d);
+  const today=new Date().toISOString().slice(0,10);
+  $('leave').tBodies[0].innerHTML=d.leave.filter(l=>l.end>=today).sort((a,b)=>a.start.localeCompare(b.start))
+    .map(l=>`<tr><td>${l.person}</td><td>${l.start}</td><td>${l.end}</td><td>${l.note||''}</td></tr>`).join('')||'<tr><td colspan=4>No upcoming leave</td></tr>';
+}
+
+function render(d){
+  const s=d.sprints[+$('sprintSel').value];
+  const ppl=s.people;
+  const cap=ppl.reduce((a,p)=>a+p.capacity,0), asg=ppl.reduce((a,p)=>a+p.assigned,0);
+  const util=cap?Math.round(asg/cap*100):0;
+  $('k1').textContent=cap.toFixed(1);$('k2').textContent=asg;$('k3').textContent=util+'%';
+  $('k3').style.color=col(util);
+  $('k4').textContent=ppl.reduce((a,p)=>a+p.leaveDays,0);
+  $('people').tBodies[0].innerHTML=ppl.map(p=>{
+    const pct=p.capacity?Math.round(p.assigned/p.capacity*100):(p.assigned?999:0),[c,t]=status(pct);
+    return `<tr><td>${p.name}</td><td>${p.role||''}</td><td>${p.leaveDays}</td><td>${p.capacity.toFixed(1)}</td><td>${p.assigned}</td>
+    <td><div class="bar"><i style="width:${Math.min(pct,100)}%;background:${col(pct)}"></i></div></td>
+    <td><span class="pill ${c}">${pct}% ${t}</span></td></tr>`}).join('');
+
+  charts.s&&charts.s.destroy();
+  charts.s=new Chart($('sprintChart'),{type:'bar',data:{labels:d.sprints.map(x=>x.name),datasets:[
+    {label:'Capacity',data:d.sprints.map(x=>x.people.reduce((a,p)=>a+p.capacity,0)),backgroundColor:'#c5d3f7'},
+    {label:'Committed',data:d.sprints.map(x=>x.people.reduce((a,p)=>a+p.assigned,0)),backgroundColor:'#2f6fed'},
+    {label:'Completed',data:d.sprints.map(x=>x.completed),type:'line',borderColor:'#2e9e6b',backgroundColor:'#2e9e6b',tension:.25}]},
+    options:{plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:true}}}});
+
+  charts.e&&charts.e.destroy();
+  charts.e=new Chart($('epicChart'),{type:'doughnut',data:{labels:s.epics.map(e=>e.name),datasets:[{data:s.epics.map(e=>e.points),
+    backgroundColor:['#2f6fed','#2e9e6b','#e8a317','#d64545','#8a5cf6','#14a3b8','#94a3b8']}]},
+    options:{plugins:{legend:{position:'right'}}}});
+}
+</script>
+</body>
+</html>

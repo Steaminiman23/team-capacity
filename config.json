@@ -1,0 +1,14 @@
+{
+  "team_name": "Platform Team",
+  "atlassian_base_url": "https://YOUR-SITE.atlassian.net",
+  "jira_board_id": 1,
+  "confluence_leave_page_id": "123456789",
+  "story_points_field": "customfield_10016",
+  "sprint_count": 6,
+  "team": [
+    {"name": "Alex Kim", "role": "Backend", "points_per_sprint": 10},
+    {"name": "Priya Shah", "role": "Frontend", "points_per_sprint": 10},
+    {"name": "Sam Ortiz", "role": "QA", "points_per_sprint": 8},
+    {"name": "Jordan Lee", "role": "DevOps", "points_per_sprint": 8}
+  ]
+}
